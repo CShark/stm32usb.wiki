@@ -15,4 +15,6 @@ Step-by-Step Instructions
 - [[07. More Control Packets]]
 
 USB Descriptors
-- [[CDC Communication (Virtual COM Port)|CDC Communication]]
+- CDC
+  - [[Virtual COM Port]]
+- HID

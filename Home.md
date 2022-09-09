@@ -7,7 +7,7 @@ Resources:
 
 Step-by-Step Instructions
 - [[Project and Clocktree]]
-- [[Initialize USB Macrocell]]
+- [[USB Macrocell]]
 - [[USB Reset]]
 - [[Control Packets]]
 - [[USB Address]]

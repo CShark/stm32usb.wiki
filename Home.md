@@ -13,3 +13,6 @@ Step-by-Step Instructions
 - [[05. USB Address]]
 - [[06. Enumeration]]
 - [[07. More Control Packets]]
+
+USB Descriptors
+- [[CDC Communication (Virtual COM Port)|CDC Communication]]

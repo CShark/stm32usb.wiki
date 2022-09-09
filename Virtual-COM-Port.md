@@ -1,4 +1,4 @@
-A CDC device consists of two interfaces and two endpoints. One endpoint is used for device management (setting the baud-rate, parity, stop bits, flow control, etc.) and the other is used for the actual data.
+A CDC device consists of two interfaces and two endpoints. One endpoint is used for device management (setting the baud-rate, parity, stop bits, flow control, reporting changes of the serial line, etc.) and the other is used for the actual data.
 
 The documentation for the definition is found in the [CDC120 and PSTN120 documents](https://www.usb.org/document-library/class-definitions-communication-devices-12) from the USBorg. They are pretty readable at only ~30 pages each.
 

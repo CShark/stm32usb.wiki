@@ -6,10 +6,10 @@ Resources:
 - [STM32F103 C++ / German](https://www.mikrocontroller.net/articles/USB-Tutorial_mit_STM32)
 
 Step-by-Step Instructions
-- [[Project and Clocktree]]
-- [[USB Macrocell]]
-- [[USB Reset]]
-- [[Control Packets]]
-- [[USB Address]]
-- [[Enumeration]]
-- [[More Control Packets]]
+- [[01. Project and Clocktree]]
+- [[02. USB Macrocell]]
+- [[03. USB Reset]]
+- [[04. Control Packets]]
+- [[05. USB Address]]
+- [[06. Enumeration]]
+- [[07. More Control Packets]]

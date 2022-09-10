@@ -13,6 +13,7 @@ Step-by-Step Instructions
 - [[05. USB Address]]
 - [[06. Enumeration]]
 - [[07. More Control Packets]]
+- [[08. String Table and Last Steps]]
 
 USB Descriptors
 - CDC

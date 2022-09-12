@@ -1,4 +1,4 @@
-Welcome to the stm32usb wiki!
+Welcome to the stm32usb wiki! If you find bugs or mistakes in code or wiki, feel free to open a ticket.
 
 Resources:
 - [USB in a NutShell](https://www.beyondlogic.org/usbnutshell/usb1.shtml)

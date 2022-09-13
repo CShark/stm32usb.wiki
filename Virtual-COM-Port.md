@@ -224,4 +224,28 @@ char *USB_GetConfigDescriptor(short *length) {
     *length = sizeof(ConfigurationBuffer);
     return ConfigurationBuffer;
 }
+
+void USB_ConfigureEndpoints() {
+    // Configure all endpoints and route their reception to the functions that need them
+    USB_CONFIG_EP Notification = {
+        .EP = 1,
+        .RxBufferSize = 0,
+        .TxBufferSize = 8,
+        .Type = USB_EP_INTERRUPT};
+
+    USB_CONFIG_EP DataEP = {
+        .EP = 2,
+        .RxBufferSize = 64,
+        .TxBufferSize = 64,
+        .RxCallback = CDC_HandlePacket,
+        .Type = USB_EP_BULK};
+
+    USB_SetEPConfig(Notification);
+    USB_SetEPConfig(DataEP);
+}
+
+char USB_HandleClassSetup(USB_SETUP_PACKET *setup, char *data, short length) {
+    // Route the setup packets based on the Interface / Class Index
+    return CDC_SetupPacket(setup, data, length);
+}
 ```

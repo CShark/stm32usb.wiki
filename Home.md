@@ -19,3 +19,5 @@ USB Descriptors
 - CDC
   - [[Virtual COM Port]]
 - HID
+  - [[HID Basics]]
+  - [[USB-DMX Interface]]

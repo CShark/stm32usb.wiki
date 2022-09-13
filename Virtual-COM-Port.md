@@ -70,3 +70,158 @@ The Control Interface needs one Notification Interrupt IN-Endpoint when used wit
 
 #### Endpoints
 The Data Interface needs an IN- and an OUT-Endpoint of type Bulk or Isochronous. Interrupt-endpoints are not supported.
+
+## Implementation
+The only thing we need to do is to handle the `SetLineCoding` (0x20) and `GetLineCoding` (0x21) control packets. They send / expect a seven byte array to configure the baud rate, stop bits, parity etc.
+
+```C
+// Setup packets that are specific to CDC Devices
+#define CDC_CONFIG_SETLINECODING 0x20
+#define CDC_CONFIG_GETLINECODING 0x21
+#define CDC_CONFIG_CONTROLLINESTATE 0x22
+
+char buffer[64];
+char lineCoding[7];
+
+char CDC_SetupPacket(USB_SETUP_PACKET *setup, char *data, short length) {
+    // Windows requires us to remember the line coding
+    switch (setup->Request) {
+    case CDC_CONFIG_CONTROLLINESTATE:
+        break;
+    case CDC_CONFIG_GETLINECODING:
+        USB_Transmit(0, lineCoding, 7);
+        break;
+    case CDC_CONFIG_SETLINECODING:
+        for (int i = 0; i < 7; i++) {
+            lineCoding[i] = data[i];
+        }
+        return USB_OK;
+        break;
+    }
+}
+
+void CDC_HandlePacket(short length) {
+    // Just mirror the text
+    USB_Fetch(2, buffer, &length);
+
+    // do NOT busy wait. We are still in the ISR, it will never clear.
+    if (!USB_IsTransmitPending(2)) {
+        USB_Transmit(2, buffer, length);
+    }
+}
+```
+
+## Full descriptor
+```C
+// Example definition for a Virtual COM Port
+static const USB_DESCRIPTOR_DEVICE DeviceDescriptor = {
+    .Length = 18,
+    .Type = 0x01,
+    .USBVersion = 0x0200,
+    .DeviceClass = 0x02,
+    .DeviceSubClass = 0x00,
+    .DeviceProtocol = 0x00,
+    .MaxPacketSize = 64,
+    .VendorID = 0xDEAD,  // 0x0483,
+    .ProductID = 0xBEEF, // 0x5740, to show as STM32 Virtual Com Port
+    .DeviceVersion = 0x0100,
+    .strManufacturer = 0,
+    .strProduct = 0,
+    .strSerialNumber = 0,
+    .Configurations = 1};
+
+// We need two interfaces. One for the CDC-Definition and one for the Data
+static const USB_DESCRIPTOR_CONFIG ConfigDescriptor = {
+    .Length = 9,
+    .Type = 0x02,
+    .TotalLength = 62,
+    .Interfaces = 2,
+    .ConfigurationID = 1,
+    .strConfiguration = 0,
+    .Attributes = (1 << 7),
+    .MaxPower = 50};
+
+// The CDC-Management interface
+static const USB_DESCRIPTOR_INTERFACE CDCManagementInterface = {
+    .Length = 9,
+    .Type = 0x04,
+    .InterfaceID = 0,
+    .AlternateID = 0,
+    .Endpoints = 1,
+    .Class = 0x02,
+    .SubClass = 0x02,
+    .Protocol = 0x01,
+    .strInterface = 0};
+
+// Some CDC Functional Headers
+static const USB_DESC_FUNC_HEADER CDCFuncHeader = {
+    .Length = 5,
+    .Type = 0x24,
+    .SubType = 0x00,
+    .CDCVersion = 0x0110};
+
+static const USB_DESC_FUNC_ACM CDCFuncACM = {
+    .Length = 4,
+    .Type = 0x24,
+    .SubType = 0x02,
+    .Capabilities = (1 << 1)};
+
+static const USB_DESC_FUNC_UNION1 CDCFuncUnion = {
+    .Length = 5,
+    .Type = 0x24,
+    .SubType = 0x06,
+    .ControlInterface = 0,
+    .SubInterface0 = 1};
+
+static const USB_DESCRIPTOR_ENDPOINT CDCNotificationEndpoint = {
+    .Length = 7,
+    .Type = 0x05,
+    .Address = (1 << 7) | 1,
+    .Attributes = 0x03,
+    .MaxPacketSize = 8,
+    .Interval = 0x10};
+
+// The Data-Interface with two Bulk-Endpoints
+static const USB_DESCRIPTOR_INTERFACE CDCDataInterface = {
+    .Length = 9,
+    .Type = 0x04,
+    .InterfaceID = 1,
+    .AlternateID = 0,
+    .Endpoints = 2,
+    .Class = 0x0A,
+    .SubClass = 0x00,
+    .Protocol = 0x00,
+    .strInterface = 0};
+
+static const USB_DESCRIPTOR_ENDPOINT CDCDataEndpoints[2] = {
+    {.Length = 7,
+     .Type = 0x05,
+     .Address = (1 << 7) | 2,
+     .Attributes = 0x02,
+     .MaxPacketSize = 64,
+     .Interval = 0x00},
+    {.Length = 7,
+     .Type = 0x05,
+     .Address = 2,
+     .Attributes = 0x02,
+     .MaxPacketSize = 64,
+     .Interval = 0x00}};
+
+char *USB_GetConfigDescriptor(short *length) {
+    if (ConfigurationBuffer[0] == 0) {
+        short offset = 0;
+        AddToDescriptor(&ConfigDescriptor, &offset);
+        AddToDescriptor(&CDCManagementInterface, &offset);
+        AddToDescriptor(&CDCFuncHeader, &offset);
+        AddToDescriptor(&CDCFuncACM, &offset);
+        AddToDescriptor(&CDCFuncUnion, &offset);
+        AddToDescriptor(&CDCNotificationEndpoint, &offset);
+        AddToDescriptor(&CDCDataInterface, &offset);
+        AddToDescriptor(&CDCDataEndpoints[0], &offset);
+        AddToDescriptor(&CDCDataEndpoints[1], &offset);
+    }
+
+    *length = sizeof(ConfigurationBuffer);
+    return ConfigurationBuffer;
+}
+```

@@ -27,5 +27,3 @@ Following the Interface is an HID-Descriptor. This summary only defines how many
 | Number of Descriptors | 1 | 1 | We'll only add one Report-Descriptor |
 | Descriptor 0 Type | 1 | 0x22 | The first Descriptor is of type Report |
 | Descriptor 0 Length | 2 | n | The size of the Report-Descriptor |
-
-## Report-Descriptors

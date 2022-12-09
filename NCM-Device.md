@@ -1,0 +1,71 @@
+## Device Descriptor / IAD
+As NCM is a subtype of CDC, the device descriptor looks the same
+
+| Field | Value | Meaning |
+| - | - | - |
+| Class | 0x02 | Communication Device Class |
+| SubClass | 0x00 | Refer to interface for value |
+| Protocol | 0x00 | Refer to interface for value |
+
+## Interfaces
+Similar to CDC, we need two Interfaces. One for configuration and status commands and the other for communication. In addition, the data interface needs to have two modes, one for normal communication and one without endpoints when it is shut down.
+
+### Control Interface
+| Field | Value | Meaning |
+| - | - | - |
+| Class | 0x02 | CDC |
+| SubClass | 0x0D | This is an NCM device |
+| Protocol | 0x00 | No encapsulated commands supported |
+
+### Functional Descriptors
+Just like a regular CDC device, this interface needs a functional descriptor to define the network capabilities and configuration.
+
+#### Header Functional Descriptor
+Source: CDC120, Table 15 \
+This header is the same for all CDC functional descriptors
+
+| Field | Size | Value | Meaning |
+| - | - | - | - |
+| Length | 1 | 5 | Length of the Header descriptor |
+| Descriptor Type | 1 | 0x24 | This descriptor belongs to an interface descriptor |
+| Descriptor Subtype | 1 | 0x00 | This is a header descriptor |
+| CDC-Version | 2 | 0x0110 | Version 1.1 of the CDC definition |
+
+#### Union Descriptor
+Source: CDC120, Table 16 \
+This descriptor combines several interfaces into one functionality, in our case the notification and data interface.
+
+| Field | Size | Value | Meaning |
+|-|-|-|-|
+| Length | 1 | 5 | |
+| Descriptor Type | 1 | 0x24 | This descriptor belongs to an interface |
+| Descriptor SubType | 1 | 0x06 | This is a Union functional descriptor |
+| Management Interface ID | 1 | 0x00 | The ID of this interface, which contains all the declaration stuff and management endpoints |
+| Subinterface ID | 1 | 0x01 | The ID of the Data Interface that belongs to this CDC-Instance |
+
+#### Ethernet Descriptor
+Source: ECM120, Table 3 \
+This descriptor defines general ethernet capabilities and where to find the mac-address
+
+| Field | Size | Value | Meaning |
+|-|-|-|-|
+| Length | 1 | 13 | |
+| Descriptor Type | 1 | 0x24 | This descriptor belongs to an interface |
+| Descriptor SubType | 1 | 0x0F | This is an ethernet functional descriptor |
+| MAC-Address | 1 | 20 | The string index where to find the mac-address |
+| Ethernet Statistics | 4 | 0 | A bitmap of statistics that the device will keep track of |
+| Max Segment Size | 2 | 1514 | The maximum segment size this device can handle |
+| Number of MC Filters | 2 | 0 | The number of supported multicast filters on this device |
+| Number of Power Filters | 1 | 0 | The number of supported filters for causing a wake-up on the host |
+
+#### NCM Descriptor
+Source: NCM10, Table 5-2 \
+Defines some NCM specific functions and capabilities
+
+| Field | Size | Value | Meaning |
+|-|-|-|-|
+| Length | 1 | 6 | |
+| Descriptor Type | 1 | 0x24 | This descriptor belongs to an interface |
+| Descriptor SubType | 1 | 0x1A | This is an ethernet functional descriptor |
+| NCM Version | 2 | 0x0100 | The version of NCM that is supported |
+| Network Capabilities | 1 | 0 | A bitmap of different functions this device may support |

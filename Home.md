@@ -18,6 +18,6 @@ Step-by-Step Instructions
 USB Descriptors
 - CDC
   - [[Virtual COM Port]]
+  - [[NCM Device]]
 - HID
   - [[HID Basics]]
-  - [[USB-DMX Interface]]

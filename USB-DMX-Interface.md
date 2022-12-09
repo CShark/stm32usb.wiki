@@ -1,1 +1,0 @@
-See [this other project](https://github.com/CShark/usb_dmx) for a working DMX Interface using this USB-Stack.

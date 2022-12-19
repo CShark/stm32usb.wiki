@@ -69,3 +69,18 @@ Defines some NCM specific functions and capabilities
 | Descriptor SubType | 1 | 0x1A | This is an ethernet functional descriptor |
 | NCM Version | 2 | 0x0100 | The version of NCM that is supported |
 | Network Capabilities | 1 | 0 | A bitmap of different functions this device may support |
+
+#### Endpoints
+The Control Interface needs one Notification Interrupt IN-Endpoint.
+
+### Data Interface
+The Data-Interface needs two alternate modes, one without endpoints and one with an Bulk-IN & -OUT Endpoint.
+
+| Field | Value | Meaning |
+| - | - | - |
+| Class | 0x0A | Data Interface Class |
+| SubClass | 0x00 | Unused |
+| Protocol | 0x01 | This is a Network-Transfer-Block |
+
+#### Endpoints
+The second Data Interface needs an IN- and an OUT-Endpoint of type Bulk.

@@ -69,7 +69,7 @@ Defines some NCM specific functions and capabilities
 | Descriptor Type | 1 | 0x24 | This descriptor belongs to an interface |
 | Descriptor SubType | 1 | 0x1A | This is an ethernet functional descriptor |
 | NCM Version | 2 | 0x0100 | The version of NCM that is supported |
-| Network Capabilities | 1 | 0 | A bitmap of different functions this device may support |
+| Network Capabilities | 1 | 0b10000 | A bitmap of different functions this device may support. In this case we support 8 bytes for the InputSize-Request instead of just 4 |
 
 #### Endpoints
 The Control Interface needs one Notification Interrupt IN-Endpoint.

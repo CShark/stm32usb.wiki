@@ -1,3 +1,4 @@
+# Descriptor
 ## Device Descriptor / IAD
 As NCM is a subtype of CDC, the device descriptor looks the same
 
@@ -84,3 +85,118 @@ The Data-Interface needs two alternate modes, one without endpoints and one with
 
 #### Endpoints
 The second Data Interface needs an IN- and an OUT-Endpoint of type Bulk.
+
+## Complete Descriptor
+Here is an example of a complete working descriptor
+
+<details>
+<summary>Descriptor Configuration</summary>
+
+```C
+static const USB_DESCRIPTOR_DEVICE DeviceDescriptor = {
+    .Length = 18,
+    .Type = 0x01,
+    .USBVersion = 0x0200,
+    .DeviceClass = 0x02,
+    .DeviceSubClass = 0x00,
+    .DeviceProtocol = 0x00,
+    .MaxPacketSize = 64,
+    .VendorID = 0x16C0,
+    .ProductID = 0x088B,
+    .DeviceVersion = 0x0100,
+    .strManufacturer = 1,
+    .strProduct = 2,
+    .strSerialNumber = 3,
+    .Configurations = 1};
+
+static const USB_DESCRIPTOR_CONFIG ConfigDescriptor = {
+    .Length = 9,
+    .Type = 0x02,
+    .TotalLength = 86,
+    .Interfaces = 2,
+    .ConfigurationID = 1,
+    .strConfiguration = 0,
+    .Attributes = (1 << 7),
+    .MaxPower = 50};
+
+static const USB_DESCRIPTOR_INTERFACE NCMInterface = {
+    .Length = 9,
+    .Type = 0x04,
+    .InterfaceID = 0,
+    .AlternateID = 0,
+    .Endpoints = 1,
+    .Class = 0x02,
+    .SubClass = 0x0D,
+    .Protocol = 0x00,
+    .strInterface = 4};
+
+static const USB_DESC_FUNC_HEADER FuncHeader = {
+    .Length = 5,
+    .Type = CS_INTERFACE,
+    .SubType = FUNC_HEADER,
+    .CDCVersion = 0x0110};
+
+static const USB_DESC_FUNC_UNION1 FuncUnion = {
+    .Length = 5,
+    .Type = CS_INTERFACE,
+    .SubType = FUNC_UNION,
+    .ControlInterface = 0,
+    .SubInterface0 = 1};
+
+static const USB_DESC_FUNC_ECM FuncETH = {
+    .Length = 13,
+    .Type = CS_INTERFACE,
+    .SubType = FUNC_ECM,
+    .MaxSegmentSize = 256,
+    .strMacAddress = 20};
+
+static const USB_DESC_FUNC_NCM FuncNCM = {
+    .Length = 6,
+    .Type = CS_INTERFACE,
+    .SubType = FUNC_NCM,
+    .NcmVersion = 0x0100,
+    .NetworkCapabilities = 0b10000};
+
+static const USB_DESCRIPTOR_INTERFACE DataInterfaces[2] = {
+    {
+        .Length = 9,
+        .Type = 0x04,
+        .InterfaceID = 1,
+        .AlternateID = 0,
+        .Endpoints = 0,
+        .Class = 0x0A,
+        .SubClass = 0x00,
+        .Protocol = 0x01,
+        .strInterface = 0,
+    },
+    {.Length = 9,
+     .Type = 0x04,
+     .InterfaceID = 1,
+     .AlternateID = 1,
+     .Endpoints = 2,
+     .Class = 0x0A,
+     .SubClass = 0x00,
+     .Protocol = 0x01,
+     .strInterface = 0}};
+
+static const USB_DESCRIPTOR_ENDPOINT Endpoints[3] = {
+    {.Length = 7,  // EP 1 for Control Interface 0: IN
+     .Type = 0x05,
+     .Address = (1 << 7) | 1,
+     .Attributes = 0x03,
+     .MaxPacketSize = 16,
+     .Interval = 50},
+    {.Length = 7,  // EP 2 for Data Interface 1: OUT
+     .Type = 0x05,
+     .Address = 2,
+     .Attributes = 0x02,
+     .MaxPacketSize = 64,
+     .Interval = 1},
+    {.Length = 7,  // EP 2 for Data Interface 1: IN
+     .Type = 0x05,
+     .Address = (1 << 7) | 2,
+     .Attributes = 0x02,
+     .MaxPacketSize = 64,
+     .Interval = 0}};
+```
+</details>

@@ -4,6 +4,7 @@ Resources:
 - [USB in a NutShell](https://www.beyondlogic.org/usbnutshell/usb1.shtml)
 - [STM32F103 without CMSIS](https://github.com/trebisky/stm32f103/blob/master/usb1/usb.c)
 - [STM32F103 C++ / German](https://www.mikrocontroller.net/articles/USB-Tutorial_mit_STM32)
+- [Windows Debugging]
 
 Step-by-Step Instructions
 - [[01. Project and Clocktree]]

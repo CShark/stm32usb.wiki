@@ -191,7 +191,7 @@ static const USB_DESCRIPTOR_ENDPOINT Endpoints[3] = {
      .Address = 2,
      .Attributes = 0x02,
      .MaxPacketSize = 64,
-     .Interval = 1},
+     .Interval = 0},
     {.Length = 7,  // EP 2 for Data Interface 1: IN
      .Type = 0x05,
      .Address = (1 << 7) | 2,
@@ -200,3 +200,82 @@ static const USB_DESCRIPTOR_ENDPOINT Endpoints[3] = {
      .Interval = 0}};
 ```
 </details>
+
+## The NCM-Device Class
+The NCM-Class requires three communications:
+1. Advertising the NCM-Capabilities using a Setup-Packet
+2. Advertising the LinkState using the notification endpoint
+3. The actual NCM-Communication
+
+### NCM-Capabilities
+Let's start with the definition of the response which we'll put into `ncm_device.h` (As usual, all usb structs need to be `#pragma pack(1)`-ed)
+```C
+#define NCM_GET_NTB_PARAMETERS 0x80
+
+// NCM10 Table 6-3
+typedef struct {
+    unsigned short Length;
+    unsigned short NtbFormatsSupported;
+    unsigned int NtbInMaxSize;
+    unsigned short NdpInDivisor;
+    unsigned short NdpInPayloadRemainder;
+    unsigned short NdpInAlignment;
+    unsigned short _reserved;
+    unsigned int NtbOutMaxSize;
+    unsigned short NdpOutDivisior;
+    unsigned short NdpOutPayloadRemainder;
+    unsigned short NdpOutAlignment;
+    unsigned short NtbOutMaxDatagrams;
+} USB_NTB_PARAMS;
+```
+
+For a detailed explanation, see Chapter 6.2.1 in the NCM spec. TLDR; `NtbFormatsSupported` tells the host how big an NCM packet can be at most. We are a small device, so we only support 16bit packets. The rest of the parameters control the data alignment inside a NCM-packet for the in & output. (In = Device to Host, Out = Host to Device). To not care about alignment too much, set `Divisor`, `Remainder` and `Alignment` to `1`, `0` and `4`. Be aware that the host will reject your packets if they don't match your own alignment rules.
+
+Next we'll put the specific parameters inside `ncm_device.c`
+```C
+static const USB_NTB_PARAMS ntb_params = {
+    .Length = 0x1C,
+    .NtbFormatsSupported = 0b01,
+    .NtbInMaxSize = 2048,
+    .NdpInDivisor = 1,
+    .NdpInPayloadRemainder = 0,
+    .NdpInAlignment = 4,
+
+    .NtbOutMaxSize = 2048,
+    .NdpOutDivisior = 1,
+    .NdpOutPayloadRemainder = 0,
+    .NdpOutAlignment = 4,
+
+    .NtbOutMaxDatagrams = 10};
+```
+
+And lastly, we will respond to the matching setup packet
+```C
+char NCM_SetupPacket(USB_SETUP_PACKET *setup, char *data, short length) {
+    switch (setup->Request) {
+    case NCM_GET_NTB_PARAMETERS: {
+        USB_Transmit(0, &ntb_params, sizeof(USB_NTB_PARAMS));
+        return USB_OK;
+        break;
+    }
+    }
+
+    return USB_ERR;
+}
+```
+
+### Notifications
+The Notifications endpoint will notify the host if the ethernet device goes up or down and when the linkspeed changes. The detailed sequence of steps is laid out in the NCM-Document, chapter 7.1
+- If the device does not send anything, it is assumed to be "unplugged"
+- To "unplug" a device, you'll have to send a `Network Connection`-Packet telling the system that the device is "unplugged"
+- To "plug in" a device, first send a `Speed Change`-Notification to announce the new speed followed by a `Network Connection` telling the host that the device is now "plugged in"
+
+First, we'll need the data structure for the SpeedChange-packets, we'll put them again in `ncm_device.h`
+```C
+// CDC120 6.3.3
+typedef struct {
+    USB_SETUP_PACKET SetupPacket;
+    unsigned int DlBitRate;
+    unsigned int UlBitRate;
+} USB_NCM_SPEEDDATA;
+```

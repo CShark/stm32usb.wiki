@@ -203,7 +203,7 @@ static const USB_DESCRIPTOR_ENDPOINT Endpoints[3] = {
 
 ## The NCM-Device Class
 The NCM-Class requires three communications:
-1. Advertising the NCM-Capabilities using a Setup-Packet
+1. Advertising the NCM-Memory management using a Setup-Packet
 2. Advertising the LinkState using the notification endpoint
 3. The actual NCM-Communication
 

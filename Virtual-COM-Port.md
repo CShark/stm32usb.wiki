@@ -236,6 +236,24 @@ void CDC_HandlePacket(char ep, short length) {
 Now the last part, wiring up the CDC-Device in `usb_config`:
 
 ```C
+char *USB_GetConfigDescriptor(short *length) {
+    if (ConfigurationBuffer[0] == 0) {
+        short offset = 0;
+        AddToDescriptor(&ConfigDescriptor, &offset);
+        AddToDescriptor(&CDCManagementInterface, &offset);
+        AddToDescriptor(&CDCFuncHeader, &offset);
+        AddToDescriptor(&CDCFuncACM, &offset);
+        AddToDescriptor(&CDCFuncUnion, &offset);
+        AddToDescriptor(&CDCNotificationEndpoint, &offset);
+        AddToDescriptor(&CDCDataInterface, &offset);
+        AddToDescriptor(&CDCDataEndpoints[0], &offset);
+        AddToDescriptor(&CDCDataEndpoints[1], &offset);
+    }
+
+    *length = sizeof(ConfigurationBuffer);
+    return ConfigurationBuffer;
+}
+
 void USB_ConfigureEndpoints() {
     // Configure all endpoints and route their reception to the functions that need them
     USB_CONFIG_EP Notification = {

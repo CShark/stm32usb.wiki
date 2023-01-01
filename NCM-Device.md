@@ -147,7 +147,7 @@ static const USB_DESC_FUNC_ECM FuncETH = {
     .Length = 13,
     .Type = CS_INTERFACE,
     .SubType = FUNC_ECM,
-    .MaxSegmentSize = 256,
+    .MaxSegmentSize = 1514,
     .strMacAddress = 20};
 
 static const USB_DESC_FUNC_NCM FuncNCM = {

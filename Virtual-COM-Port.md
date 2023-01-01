@@ -71,47 +71,11 @@ The Control Interface needs one Notification Interrupt IN-Endpoint when used wit
 #### Endpoints
 The Data Interface needs an IN- and an OUT-Endpoint of type Bulk or Isochronous. Interrupt-endpoints are not supported.
 
-## Implementation
-The only thing we need to do is to handle the `SetLineCoding` (0x20) and `GetLineCoding` (0x21) control packets. They send / expect a seven byte array to configure the baud rate, stop bits, parity etc.
+### Complete Descriptor
+Here is an example of a complete working CDC-Descriptor
+<details>
+<summary>Descriptor Configuration</summary>
 
-```C
-// Setup packets that are specific to CDC Devices
-#define CDC_CONFIG_SETLINECODING 0x20
-#define CDC_CONFIG_GETLINECODING 0x21
-#define CDC_CONFIG_CONTROLLINESTATE 0x22
-
-char buffer[64];
-char lineCoding[7];
-
-char CDC_SetupPacket(USB_SETUP_PACKET *setup, char *data, short length) {
-    // Windows requires us to remember the line coding
-    switch (setup->Request) {
-    case CDC_CONFIG_CONTROLLINESTATE:
-        break;
-    case CDC_CONFIG_GETLINECODING:
-        USB_Transmit(0, lineCoding, 7);
-        break;
-    case CDC_CONFIG_SETLINECODING:
-        for (int i = 0; i < 7; i++) {
-            lineCoding[i] = data[i];
-        }
-        return USB_OK;
-        break;
-    }
-}
-
-void CDC_HandlePacket(char ep, short length) {
-    // Just mirror the text
-    USB_Fetch(2, buffer, &length);
-
-    // do NOT busy wait. We are still in the ISR, it will never clear.
-    if (!USB_IsTransmitPending(2)) {
-        USB_Transmit(2, buffer, length);
-    }
-}
-```
-
-## Full descriptor
 ```C
 // Example definition for a Virtual COM Port
 static const USB_DESCRIPTOR_DEVICE DeviceDescriptor = {
@@ -247,5 +211,47 @@ void USB_ConfigureEndpoints() {
 char USB_HandleClassSetup(USB_SETUP_PACKET *setup, char *data, short length) {
     // Route the setup packets based on the Interface / Class Index
     return CDC_SetupPacket(setup, data, length);
+}
+```
+
+</details>
+
+## Implementation
+The only thing we need to do is to handle the `SetLineCoding` (0x20) and `GetLineCoding` (0x21) control packets. They send / expect a seven byte array to configure the baud rate, stop bits, parity etc.
+
+```C
+// Setup packets that are specific to CDC Devices
+#define CDC_CONFIG_SETLINECODING 0x20
+#define CDC_CONFIG_GETLINECODING 0x21
+#define CDC_CONFIG_CONTROLLINESTATE 0x22
+
+char buffer[64];
+char lineCoding[7];
+
+char CDC_SetupPacket(USB_SETUP_PACKET *setup, char *data, short length) {
+    // Windows requires us to remember the line coding
+    switch (setup->Request) {
+    case CDC_CONFIG_CONTROLLINESTATE:
+        break;
+    case CDC_CONFIG_GETLINECODING:
+        USB_Transmit(0, lineCoding, 7);
+        break;
+    case CDC_CONFIG_SETLINECODING:
+        for (int i = 0; i < 7; i++) {
+            lineCoding[i] = data[i];
+        }
+        return USB_OK;
+        break;
+    }
+}
+
+void CDC_HandlePacket(char ep, short length) {
+    // Just mirror the text
+    USB_Fetch(2, buffer, &length);
+
+    // do NOT busy wait. We are still in the ISR, it will never clear.
+    if (!USB_IsTransmitPending(2)) {
+        USB_Transmit(2, buffer, length);
+    }
 }
 ```

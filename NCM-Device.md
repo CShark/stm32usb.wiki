@@ -409,8 +409,6 @@ void NCM_Reset(char interface, char alternateId) {
         } else if (alternateId == 0) {
             // Reset Network
             nextTransmission = 0;
-            ntbInputSize.NtbInMaxDatagrams = 0;
-            ntbInputSize.NtbInMaxSize = 2048;
         }
     }
 }

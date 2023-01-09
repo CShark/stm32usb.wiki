@@ -2,6 +2,8 @@ You can combine multiple USB Functions using an Interface Association Descriptor
 
 To tell the host to look for IADs, set the device descriptors class, subclass and protocol to `0xEF`, `0x02` and `0x01`.
 
+For IADs, the class and subclass need to be completely defined, especially for CDC devices. CDC devices allow to defer the subclass down to the management interface definition, but that won't do with IADs. Instead you'll have to fully specify the subclass and protocol you will use.
+
 ## Example
 Example of a combined device offering ethernet emulation (NCM) and a Virtual COM Port (CDC)
 

@@ -8,6 +8,9 @@ As NCM is a subtype of CDC, the device descriptor looks the same
 | SubClass | 0x00 | Refer to interface for value |
 | Protocol | 0x00 | Refer to interface for value |
 
+**Attention:**
+When using an IAD, you'll need to define the SubClass & Protocol correctly (ie. as in the control interface) and can't defer the resolution to the interface.
+
 ## Interfaces
 Similar to CDC, we need two Interfaces. One for configuration and status commands and the other for communication. In addition, the data interface needs to have two modes, one for normal communication and one without endpoints when it is shut down.
 

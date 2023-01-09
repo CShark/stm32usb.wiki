@@ -198,6 +198,49 @@ static const USB_DESCRIPTOR_ENDPOINT Endpoints[3] = {
      .Attributes = 0x02,
      .MaxPacketSize = 64,
      .Interval = 0}};
+
+char *USB_GetConfigDescriptor(short *length) {
+    if (ConfigurationBuffer[0] == 0) {
+        short offset = 0;
+        AddToDescriptor(&ConfigDescriptor, &offset);
+        AddToDescriptor(&NCMInterface, &offset);
+        AddToDescriptor(&FuncHeader, &offset);
+        AddToDescriptor(&FuncUnion, &offset);
+        AddToDescriptor(&FuncETH, &offset);
+        AddToDescriptor(&FuncNCM, &offset);
+        AddToDescriptor(&Endpoints[0], &offset);
+        AddToDescriptor(&DataInterfaces[0], &offset);
+        AddToDescriptor(&DataInterfaces[1], &offset);
+        AddToDescriptor(&Endpoints[1], &offset);
+        AddToDescriptor(&Endpoints[2], &offset);
+    }
+
+    *length = sizeof(ConfigurationBuffer);
+    return ConfigurationBuffer;
+}
+
+char *USB_GetString(char index, short lcid, short *length) {
+    // Strings need to be in unicode (thus prefixed with u"...")
+    // The length is double the character count + 2 — or use VSCode which will show the number of bytes on hover
+    if (index == 1) {
+        *length = 20;
+        return u"Housemade";
+    } else if (index == 2) {
+        *length = 12;
+        return u"ArtNet-Node";
+    } else if (index == 3) {
+        *length = 22;
+        return u"01234-6786";
+    } else if (index == 4) {
+        *length = 28;
+        return u"DMX Interface";
+    } else if (index == 20) { // MAC-Address of the Host-side interface
+        *length = 26;
+        return u"445BBD24A371";
+    }
+
+    return 0;
+}
 ```
 </details>
 
@@ -270,7 +313,7 @@ The Notifications endpoint will notify the host if the ethernet device goes up o
 - To "unplug" a device, you'll have to send a `Network Connection`-Packet telling the system that the device is "unplugged"
 - To "plug in" a device, first send a `Speed Change`-Notification to announce the new speed followed by a `Network Connection` telling the host that the device is now "plugged in"
 
-First, we'll need the data structure for the SpeedChange-packets, we'll put them again in `ncm_device.h`
+First, we'll need the data structure for the SpeedChange-packets, as well as a little state machine to send two control packets in order. We'll put them again in `ncm_device.h`
 ```C
 // CDC120 6.3.3
 typedef struct {
@@ -278,4 +321,112 @@ typedef struct {
     unsigned int DlBitRate;
     unsigned int UlBitRate;
 } USB_NCM_SPEEDDATA;
+
+typedef struct NCM_CtrlTxInfo NCM_CtrlTxInfo;
+
+struct NCM_CtrlTxInfo {
+    char *buffer;
+    unsigned short length;
+    NCM_CtrlTxInfo *next;
+};
+```
+
+Next, we will define all the states we need in the `ncm_device.c` together with the order in which they should be sent:
+
+```C
+// Control Transmissions for LinkUp & LinkDown
+static const USB_NCM_SPEEDDATA nwSpeedChange = {
+    .SetupPacket.RequestType = 0b10100001,
+    .SetupPacket.Request = NCM_NETWORK_SPEEDCHANGE,
+    .SetupPacket.Value = 0,
+    .SetupPacket.Index = 1,
+    .SetupPacket.Length = 8,
+    .DlBitRate = 1000 * 1000,
+    .UlBitRate = 1000 * 1000};
+static const USB_SETUP_PACKET nwConnected = {
+    .RequestType = 0b10100001,
+    .Request = NCM_NETWORK_CONNECTION,
+    .Value = 1,
+    .Index = 1,
+    .Length = 0};
+static const USB_SETUP_PACKET nwDisconnected = {
+    .RequestType = 0b10100001,
+    .Request = NCM_NETWORK_CONNECTION,
+    .Value = 0,
+    .Index = 1,
+    .Length = 0};
+
+static const NCM_CtrlTxInfo LinkUp[2] = {
+    {.buffer = &nwSpeedChange,
+     .length = sizeof(nwSpeedChange),
+     .next = &LinkUp[1]},
+    {.buffer = &nwConnected,
+     .length = sizeof(nwConnected),
+     .next = 0}};
+
+static const NCM_CtrlTxInfo LinkDown = {
+    .buffer = &nwDisconnected,
+    .length = sizeof(nwDisconnected),
+    .next = 0};
+
+static NCM_CtrlTxInfo *nextTransmission = {0};
+```
+
+The next step is some configuration in the `usb_config.c`. We need to map the TxCallback of the Control Endpoint as well as the Class-Reset in case the selected alternate interface id changes.
+
+```C
+void USB_ConfigureEndpoints() {
+    // Configure all endpoints and route their reception to the functions that need them
+    USB_CONFIG_EP IntEP = {
+        .EP = 1,
+        .RxBufferSize = 16,
+        .TxBufferSize = 16,
+        .TxCallback = NCM_ControlTransmit,
+        .Type = USB_EP_INTERRUPT};
+
+    USB_SetEPConfig(IntEP);
+}
+
+void USB_ResetClass(char interface, char alternateId) {
+    NCM_Reset(interface, alternateId);
+}
+```
+
+The last step is to put it all together and send the control messages in `ncm_device.c`:
+
+```C
+static void NCM_ControlTransmission() {
+    if (nextTransmission != 0) {
+        USB_Transmit(1, nextTransmission->buffer, nextTransmission->length);
+        nextTransmission = nextTransmission->next;
+    }
+}
+
+void NCM_Reset(char interface, char alternateId) {
+    if (interface == 1) {
+        if (alternateId == 1) {
+            NCM_LinkUp();
+        } else if (alternateId == 0) {
+            // Reset Network
+            nextTransmission = 0;
+            ntbInputSize.NtbInMaxDatagrams = 0;
+            ntbInputSize.NtbInMaxSize = 2048;
+        }
+    }
+}
+
+void NCM_LinkUp() {
+    nextTransmission = &LinkUp[0];
+    NCM_ControlTransmission();
+}
+
+void NCM_LinkDown() {
+    nextTransmission = &LinkDown;
+    NCM_ControlTransmission();
+}
+
+void NCM_ControlTransmit(char ep, short length) {
+    NCM_ControlTransmission();
+}
+
 ```

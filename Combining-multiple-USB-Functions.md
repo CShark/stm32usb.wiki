@@ -6,6 +6,19 @@ To tell the host to look for IADs, set the device descriptors class, subclass an
 Example of a combined device offering ethernet emulation (NCM) and a Virtual COM Port (CDC)
 
 ```C
+typedef struct {
+    unsigned char Length;
+    unsigned char DescriptorType;
+    unsigned char FirstInterface;
+    unsigned char InterfaceCount;
+    unsigned char Class;
+    unsigned char SubClass;
+    unsigned char Protocol;
+    unsigned char strFunction;
+} USB_FUNC_IAD;
+```
+
+```C
 static const USB_DESCRIPTOR_DEVICE DeviceDescriptor = {
     .Length = 18,
     .Type = 0x01,

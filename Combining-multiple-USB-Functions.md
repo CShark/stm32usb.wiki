@@ -2,8 +2,8 @@ You can combine multiple USB Functions using an Interface Association Descriptor
 
 To tell the host to look for IADs, set the device descriptors class, subclass and protocol to `0xEF`, `0x02` and `0x01`.
 
-<details>
-<summary>Example of a combined device offering an ethernet emulation (NCM) and Virtual COM Port (CDC)</summary>
+## Example
+Example of a combined device offering an ethernet emulation (NCM) and Virtual COM Port (CDC)
 
 ```C
 static const USB_DESCRIPTOR_DEVICE DeviceDescriptor = {
@@ -223,5 +223,3 @@ char *USB_GetConfigDescriptor(short *length) {
     return ConfigurationBuffer;
 }
 ```
-
-</details>

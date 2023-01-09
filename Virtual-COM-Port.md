@@ -11,6 +11,7 @@ The device needs to mark itself as a CDC device, define which kind of control is
 | SubClass | 0x00 | Refer to interface for value |
 | Protocol | 0x00 | Refer to interface for value |
 
+**Attention**:
 When using an IAD, you'll need to define the SubClass & Protocol correctly (ie. as in the control interface) and can't defer the resolution to the interface.
 
 ## Interfaces

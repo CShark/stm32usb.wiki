@@ -311,7 +311,7 @@ char NCM_SetupPacket(USB_SETUP_PACKET *setup, char *data, short length) {
 }
 ```
 
-Next we need to accept some host configuration. The Host can tell us the maximum length of a packet and the maximum number of datagrams per packet for our transmissions and we need to keep to those limits. A max datagram of `0` means no limits. This will also be done via a Setup Packet.
+Next we need to accept some host configuration. The Host can tell us the maximum length of a packet and the maximum number of datagrams per packet for our transmissions and we need to keep to those limits. A max datagram of `0` means no limits. This will also be done via a Setup Packet. The length of that packet can vary, as sending the max datagrams is optional. So we need to check if it is requested/included.
 
 ```C
 #define NCM_SET_NTB_INPUT_SIZE 0x86

@@ -756,7 +756,7 @@ void NCM_FlushTx() {
 }
 ```
 
-### LWIP
+## LWIP
 Now for the last step, we wire NCM up to the LWIP-Stack. The relevant methods needed are the poll and output functions.
 
 ```C

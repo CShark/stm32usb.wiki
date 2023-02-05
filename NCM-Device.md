@@ -431,3 +431,379 @@ void NCM_ControlTransmit(char ep, short length) {
 }
 
 ```
+
+### NCM Packets
+We will shuffle data around in three 2K buffers per direction. One is intended to be locked by either the inbound processing or outbound sending part. The other two are intended for double buffering. This way the processing part always has one buffer at the ready, even when the the buffer filling part is still at work in the other buffer.
+
+#### Data Reception
+First lets look at the receiving part of the code. We again need some structures to hold some metadata about our buffers and their states.
+
+```C
+typedef enum {
+    NCM_BUF_UNUSED,
+    NCM_BUF_READY,
+    NCM_BUF_LOCKED,
+} NCM_BufferState;
+
+struct NCM_BufferInfo {
+    char *buffer;
+    NCM_BufferState status;
+    unsigned short length;
+    unsigned short offset;
+    NCM_BufferInfo *next;
+};
+```
+
+The BufferState defines which part can access a buffer. A unused buffer has either no valid data or was already processed. A ready buffer is filled with valid data and ready for processing. Or for overwriting if the processing takes too long in which case packets will be dropped. A locked buffer is currently being processed and the receiver is not allowed to write into them. Now we define the buffers (including the tx ones) and the first rx buffer metadata.
+
+```C
+static char buffers[6][2048] = {};
+
+static NCM_BufferInfo rxDef[3] = {
+    {.buffer = buffers[3],
+     .next = &rxDef[1]},
+    {.buffer = buffers[4],
+     .next = &rxDef[2]},
+    {.buffer = buffers[5],
+     .next = &rxDef[0]}};
+
+static NCM_BufferInfo *rx = &rxDef[0];
+```
+
+The `rxDef` defines a loop of buffers while the `rx` pointer points to the currently active buffer for data reception. Next is the actual data reception. We do some check for the endpoint to filter out accidental data. Then we find the first unlocked buffer, which should be our current one if we didn't switch to the next buffer in our last finished reception. Next we check if the buffer is still empty (the current reception offset is 0) and if so, we check for a valid NCM header to synchronize our data packets. If we are not at the beginning, we also check for the header to discard our current packet if necessary, because we apparently missed some data (eg. because of a breakpoint in debugging). Then we just copy the data into the buffer, adjust the offset and look at the header for the expected total length. If we hit that length, we mark the buffer as ready and switch to the next buffer.
+
+```C
+void NCM_HandlePacket(char ep, short length) {
+    if (ep == 2) {
+        while (rx->status == NCM_BUF_LOCKED) {
+            rx = rx->next;
+        }
+
+        rx->status = NCM_BUF_UNUSED;
+        short received = 2048 - rx->offset;
+        USB_Fetch(ep, rx->buffer + rx->offset, &received);
+
+        NCM_NTB_HEADER_16 *header = rx->buffer + rx->offset;
+
+        if (rx->offset == 0) {
+            if (header->Signature[0] != 'N' || header->Signature[1] != 'C' || header->Signature[2] != 'M' || header->Signature[3] != 'H') {
+                return;
+            }
+
+            rx->length = header->BlockLength;
+        } else {
+            // Try Detect broken packages
+            if (header->Signature[0] == 'N' && header->Signature[1] == 'C' && header->Signature[2] == 'M' && header->Signature[3] == 'H') {
+                rx->offset = 0;
+                NCM_HandlePacket(ep, length);
+                return;
+            }
+        }
+
+        rx->offset += received;
+
+        if (rx->length == 0) {
+            if (received < 64) {
+                NCM_NTB_HEADER_16 *header = rx->buffer;
+                header->BlockLength = rx->offset;
+                rx->length = rx->offset;
+
+                rx->status = NCM_BUF_READY;
+                rx->offset = 0;
+                rx = rx->next;
+            }
+        } else if (rx->offset >= rx->length) {
+            rx->status = NCM_BUF_READY;
+            rx->offset = 0;
+            rx = rx->next;
+        }
+    }
+}
+```
+
+Now for processing the data. It is the job of the processing part to actively pull the data, it will not be pushed. Keeping interrupts short and stuff. An NCM-Packet can contain multiple datagrams, each of which is a valid ethernet frame and must be processed individually. Therefore we will write a function to fetch the next available datagram.
+
+For this we first need some more housekeeping metadata to keep track of the last datagram that was fetched:
+
+```C
+typedef struct {
+    NCM_BufferInfo *buffer;
+    NCM_NTB_POINTER_16 *ndp;
+    NCM_NTB_DATAPOINTER_16 *datagramm;
+} NCM_RX_BufferInfo;
+
+static NCM_RX_BufferInfo activeRxBuffer = {
+    .buffer = &rxDef[0],
+    .datagramm = 0,
+    .ndp = 0};
+```
+
+And now follows the logic to all of this. First. A NCM-Packet can contain multiple NDP-Data, which in turn points to multiple Datagrams. So our first act is to check if our current NDP is valid, but we reached the last datagram in the NDP. If we did, we check if there is a next NDP linked and relink the metadata to that NDP. If not, we free the buffer for reception.
+
+```C
+char *NCM_GetNextRxDatagramBuffer(short *length) {
+    if (activeRxBuffer.ndp != 0 && (activeRxBuffer.datagramm == 0 || activeRxBuffer.datagramm->DatagramLength == 0 || activeRxBuffer.datagramm->DatagramOffset == 0)) {
+        if (activeRxBuffer.ndp->NextNdpOffset == 0) {
+            activeRxBuffer.ndp = 0;
+            activeRxBuffer.datagramm = 0;
+            activeRxBuffer.buffer->status = NCM_BUF_UNUSED;
+        } else {
+            activeRxBuffer.ndp = activeRxBuffer.buffer->buffer + activeRxBuffer.ndp->NextNdpOffset;
+            activeRxBuffer.datagramm = activeRxBuffer.ndp + 1;
+        }
+    }
+
+```
+
+The next part checks if we have a valid NDP pointer. If not, we look for the next free buffer, lock it and initialize our metadata with that buffer.
+
+```C
+    if (activeRxBuffer.ndp == 0) {
+        NCM_BufferInfo *temp = activeRxBuffer.buffer;
+        do {
+            activeRxBuffer.buffer = activeRxBuffer.buffer->next;
+        } while (activeRxBuffer.buffer->status != NCM_BUF_READY && temp != activeRxBuffer.buffer);
+
+        if (activeRxBuffer.buffer->status == NCM_BUF_READY) {
+            activeRxBuffer.buffer->status = NCM_BUF_LOCKED;
+
+            NCM_NTB_HEADER_16 *header = activeRxBuffer.buffer->buffer;
+            activeRxBuffer.ndp = (char *)header + header->NdpOffset;
+            activeRxBuffer.datagramm = activeRxBuffer.ndp + 1;
+        }
+    }
+
+```
+
+Now we check again if we have a valid NDP (because maybe there is no new buffer ready). If so, we first check if the packet is inside the memory bounds of the buffer to prevent memory leaks / bugs. Then we check the signature of the NDP to detect a broken part of the NCM packet. If all works well, we get the current datagram (if the data is inside the boundaries of the buffer).
+
+```C
+    if (activeRxBuffer.ndp) {
+        NCM_NTB_HEADER_16 *header = activeRxBuffer.buffer->buffer;
+
+        if (activeRxBuffer.ndp > activeRxBuffer.buffer->buffer + header->BlockLength) {
+            // Broken ndp reference
+            activeRxBuffer.ndp = 0;
+            activeRxBuffer.datagramm = 0;
+            *length = 0;
+            return 0;
+        }
+
+        if (activeRxBuffer.ndp->Signature[0] != 'N' || activeRxBuffer.ndp->Signature[1] != 'C' || activeRxBuffer.ndp->Signature[2] != 'M') {
+            // Broken link, skip this ndp
+            activeRxBuffer.ndp = 0;
+            activeRxBuffer.datagramm = 0;
+
+            *length = 0;
+            return 0;
+        }
+
+        NCM_NTB_DATAPOINTER_16 *datagramm = activeRxBuffer.datagramm;
+        activeRxBuffer.datagramm += 1;
+
+        if (datagramm->DatagramLength + datagramm->DatagramOffset > header->BlockLength) {
+            // broken datagram
+            activeRxBuffer.datagramm = 0;
+            *length = 0;
+            return 0;
+        }
+
+        *length = datagramm->DatagramLength;
+        return activeRxBuffer.buffer->buffer + datagramm->DatagramOffset;
+    } else {
+        *length = 0;
+        return 0;
+    }
+}
+```
+
+#### Transmission
+Now for the transmission. Again, some metadata
+
+```C
+typedef struct {
+    NCM_BufferInfo *buffer;
+    unsigned char datagramCount;
+    unsigned short offset;
+    unsigned short sequence;
+    NCM_NTB_DATAPOINTER_16 datagrams[10];
+} NCM_TX_BufferInfo;
+
+static NCM_BufferInfo txDef[3] = {
+    {.buffer = buffers[0],
+     .next = &txDef[1]},
+    {.buffer = buffers[1],
+     .next = &txDef[2]},
+    {.buffer = buffers[2],
+     .next = &txDef[0]}};
+
+static NCM_BufferInfo *tx = &txDef[0];
+static NCM_TX_BufferInfo activeTxBuffer = {
+    .buffer = &txDef[0]};
+```
+
+This time, we will start with the transmission processor. The transmission is relative simple
+
+```C
+void NCM_BufferTransmitted(char ep, short length) {
+    NCM_TransmitNextBuffer();
+}
+
+static void NCM_TransmitNextBuffer() {
+    if (tx->status == NCM_BUF_LOCKED) {
+        tx->status = NCM_BUF_UNUSED;
+    }
+
+    NCM_BufferInfo *temp = tx;
+
+    do {
+        tx = tx->next;
+    } while (tx->status != NCM_BUF_READY && tx != temp);
+
+    if (tx->status == NCM_BUF_READY) {
+        tx->status = NCM_BUF_LOCKED;
+
+        USB_Transmit(2, tx->buffer, tx->length);
+    }
+}
+```
+
+If we finished a USB transmission, we try to transmit the next buffer. For this, we first unlock our current buffer and then look for the next ready buffer to send. Also be careful of the endless loop if no buffer is ready.
+
+The transmission process will fetch a datagram pointer and write the data into the buffer. The NDP-Data will only be assembled right at the end before transmission. We limit ourselves to 10 datagrams max per NCM-Packet, do some checks if the requested length still fits into the buffer and then take note of the datagram length and offset pointer for later.
+
+```C
+char *NCM_GetNextTxDatagramBuffer(short length) {
+    // check size constraints
+    char maxDatagrams = MIN(10, ntbInputSize.NtbInMaxDatagrams);
+    if (maxDatagrams == 0) {
+        maxDatagrams = 10;
+    }
+
+    short maxLength = ntbInputSize.NtbInMaxSize;
+
+    if (activeTxBuffer.offset == 0) {
+        activeTxBuffer.offset = sizeof(NCM_NTB_HEADER_16);
+    }
+
+    if (activeTxBuffer.offset + length + sizeof(NCM_NTB_POINTER_16) + (activeTxBuffer.datagramCount + 2) * sizeof(NCM_NTB_DATAPOINTER_16) > maxLength ||
+        activeTxBuffer.datagramCount + 1 > maxDatagrams) {
+        NCM_FlushTx();
+    }
+
+    // Record Datagram
+    activeTxBuffer.datagrams[activeTxBuffer.datagramCount].DatagramLength = length;
+    activeTxBuffer.datagrams[activeTxBuffer.datagramCount].DatagramOffset = activeTxBuffer.offset;
+    activeTxBuffer.offset += length;
+
+    return activeTxBuffer.buffer->buffer + activeTxBuffer.datagrams[activeTxBuffer.datagramCount++].DatagramOffset;
+}
+```
+
+The `NCM_FlushTX` then takes all that metadata, assembles the NDP-Data and sends the buffer to the USB-periphery. Be aware, that NCM requires the data blobs to be aligned as defined in the NTB-params. Otherwise the host will discard the packet, even though it might show up in wireshark.
+
+```C
+void NCM_FlushTx() {
+    if (activeTxBuffer.datagramCount > 0 && activeTxBuffer.buffer->status == NCM_BUF_UNUSED) {
+        unsigned short offset = (activeTxBuffer.offset + (4 - 1)) & -4;
+
+        NCM_NTB_HEADER_16 *header = activeTxBuffer.buffer->buffer;
+        NCM_NTB_POINTER_16 *ndp = activeTxBuffer.buffer->buffer + offset;
+
+        header->NdpOffset = offset;
+        header->HeaderLength = sizeof(NCM_NTB_HEADER_16);
+        header->Sequence = activeTxBuffer.sequence;
+        header->Signature[0] = 'N';
+        header->Signature[1] = 'C';
+        header->Signature[2] = 'M';
+        header->Signature[3] = 'H';
+
+        ndp->NextNdpOffset = 0;
+        ndp->Length = sizeof(NCM_NTB_POINTER_16) + sizeof(NCM_NTB_DATAPOINTER_16) * (activeTxBuffer.datagramCount + 1);
+        ndp->Signature[0] = 'N';
+        ndp->Signature[1] = 'C';
+        ndp->Signature[2] = 'M';
+        ndp->Signature[3] = '0';
+
+        offset += sizeof(NCM_NTB_POINTER_16);
+
+        for (int i = 0; i < activeTxBuffer.datagramCount; i++) {
+            NCM_NTB_DATAPOINTER_16 *datagram = (char *)header + offset;
+
+            (*datagram) = activeTxBuffer.datagrams[i];
+            offset += sizeof(NCM_NTB_DATAPOINTER_16);
+        }
+
+        NCM_NTB_DATAPOINTER_16 *terminator = (char *)header + offset;
+        terminator->DatagramLength = 0;
+        terminator->DatagramOffset = 0;
+        offset += sizeof(NCM_NTB_DATAPOINTER_16);
+        header->BlockLength = offset;
+        activeTxBuffer.buffer->length = offset;
+
+        activeTxBuffer.offset = sizeof(NCM_NTB_HEADER_16);
+        activeTxBuffer.datagramCount = 0;
+        activeTxBuffer.sequence++;
+        activeTxBuffer.buffer->status = NCM_BUF_READY;
+        activeTxBuffer.buffer->length = header->BlockLength;
+
+        do {
+            activeTxBuffer.buffer = activeTxBuffer.buffer->next;
+        } while (activeTxBuffer.buffer->status == NCM_BUF_LOCKED);
+
+        NCM_TransmitNextBuffer();
+    }
+}
+```
+
+### LWIP
+Now for the last step, we wire NCM up to the LWIP-Stack. The relevant methods needed are the poll and output functions.
+
+```C
+static err_t ncm_netif_output(struct netif *netif, struct pbuf *p) {
+    struct pbuf *q;
+    short offset = 0;
+    char *buffer = NCM_GetNextTxDatagramBuffer(p->tot_len);
+
+    for(q = p; q != NULL; q = q->next) {
+        memcpy(buffer + offset, q->payload, q->len);
+        offset += q->len;
+
+        if(q->len == q->tot_len) {
+            break;
+        }
+    }
+}
+
+void ncm_netif_poll(struct netif *netif) {
+    short length = 0;
+    short offset = 0;
+    char *datagram;
+    struct pbuf *p, *q;
+
+    datagram = NCM_GetNextRxDatagramBuffer(&length);
+
+    if(datagram != 0 && length > 0) {
+        p = pbuf_alloc(PBUF_RAW, length, PBUF_POOL);
+
+        if(p != NULL) {
+            for(q = p; q != NULL && offset < length; q = q->next) {
+                memcpy(q->payload, datagram + offset, q->len);
+                offset += q->len;
+            }
+
+            if(netif->input(p, netif) != ERR_OK) {
+                pbuf_free(p);
+            }
+        }
+    }
+}
+
+err_t ncm_netif_init(struct netif *netif) {
+    [...]
+    netif->linkoutput = ncm_netif_output;
+    [...]
+}
+```
+
+The `ncm_netif_output` will be called automatically by lwip. The `ncm_netif_poll` has to be called periodically in the main loop or somewhere else.

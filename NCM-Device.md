@@ -1,4 +1,5 @@
-# Descriptor
+The source code can be found in the `usb_ncm`-branch of the repo.
+
 ## Device Descriptor / IAD
 As NCM is a subtype of CDC, the device descriptor looks the same
 

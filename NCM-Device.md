@@ -311,6 +311,52 @@ char NCM_SetupPacket(USB_SETUP_PACKET *setup, char *data, short length) {
 }
 ```
 
+Next we need to accept some host configuration. The Host can tell us the maximum length of a packet and the maximum number of datagrams per packet and we need to keep to those limits. A max datagram of `0` means no limits. This will also be done via a Setup Packet.
+
+```C
+#define NCM_SET_NTB_INPUT_SIZE 0x86
+#define NCM_GET_NTB_INPUT_SIZE 0x85
+
+typedef struct {
+    unsigned int NtbInMaxSize;
+    unsigned short NtbInMaxDatagrams;
+    unsigned short _reserved;
+} USB_NTB_INPUT_SIZE;
+
+static USB_NTB_INPUT_SIZE ntbInputSize = {
+    .NtbInMaxDatagrams = 0,
+    .NtbInMaxSize = 2048,
+};
+
+char NCM_SetupPacket(USB_SETUP_PACKET *setup, char *data, short length) {
+    switch (setup->Request) {
+    case NCM_GET_NTB_INPUT_SIZE: {
+        [...]
+    }
+    case NCM_SET_NTB_INPUT_SIZE: {
+        USB_NTB_INPUT_SIZE *info = data;
+
+        if (length >= 4) {
+            ntbInputSize.NtbInMaxSize = info->NtbInMaxSize;
+        }
+
+        if (length == 8) {
+            ntbInputSize.NtbInMaxDatagrams = info->NtbInMaxDatagrams;
+        }
+        return USB_OK;
+        break;
+    }
+    case NCM_GET_NTB_PARAMETERS: {
+        USB_Transmit(0, &ntb_params, sizeof(USB_NTB_PARAMS));
+        return USB_OK;
+        break;
+    }
+    }
+
+    return USB_ERR;
+}
+```
+
 ### Notifications
 The Notifications endpoint will notify the host if the ethernet device goes up or down and when the linkspeed changes. The detailed sequence of steps is laid out in the NCM-Document, chapter 7.1
 - If the device does not send anything, it is assumed to be "unplugged"
